@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MEDIA_RE, contentKey, downloadedPrefixes, fileNameFor, mediaUrl, tileUrl } from '../../src/flow/media.js';
+import {
+  MEDIA_RE,
+  contentKey,
+  downloadedPrefixes,
+  fileNameFor,
+  isUpload,
+  mediaUrl,
+  tileUrl,
+} from '../../src/flow/media.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +34,13 @@ describe('media addresses', () => {
     const url = `https://flow.google.com/asb/${token}`;
     expect(tileUrl({ index: 0, kind: 'video', title: 't', url })).toBe(`${url}=mm,22,15`);
     expect(tileUrl({ index: 1, kind: 'image', title: 't', url })).toBe(`${url}=s0`);
+  });
+
+  it('tells an uploaded reference from a generation by its title', () => {
+    const url = 'https://flow.google.com/asb/x';
+    expect(isUpload({ index: 0, kind: 'image', title: 'P01.png', url })).toBe(true);
+    expect(isUpload({ index: 0, kind: 'image', title: 'photo.JPEG ', url })).toBe(true);
+    expect(isUpload({ index: 0, kind: 'image', title: 'Woman looking at smartphone', url })).toBe(false);
   });
 
   it('addresses a media uuid through the redirect endpoint', () => {

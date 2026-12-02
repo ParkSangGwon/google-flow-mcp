@@ -5,8 +5,16 @@ import { takeScreenshot } from '../browser/screenshot.js';
 import type { AppContext } from '../context.js';
 import { FlowError } from '../lib/errors.js';
 import type { Job } from './jobs.js';
-import { IMAGE_MODELS, type ModelId, label, modelLabel } from './labels.js';
-import { type MediaKind, downloadedPrefixes, mediaTiles, tileUrl, tryDownload } from './media.js';
+import { type ModelId, label, modelLabel } from './labels.js';
+import {
+  type MediaKind,
+  type MediaTile,
+  downloadedPrefixes,
+  isUpload,
+  mediaTiles,
+  tileUrl,
+  tryDownload,
+} from './media.js';
 import { ensureOnProject } from './project.js';
 import {
   bodyText,
@@ -20,7 +28,7 @@ import {
   waitStable,
 } from './ui.js';
 
-// Flow's agent chat composer (right-hand panel): settings popover (tune), attach menu (add_2), send (arrow_forward),
+// Flow's agent chat composer (right-hand panel): settings panel, attach menu (add), send (arrow_forward),
 // an optional approval card, and the media grid where outputs appear. This module owns that whole flow.
 
 export interface GenerateArgs {
@@ -242,14 +250,13 @@ function buildInstruction(args: GenerateArgs, modelName: string, attached: numbe
   );
 }
 
+// The settings panel replaces the chat in place and has no close button: each page is left through its back button
 async function closeSidePanels(page: Page): Promise<void> {
-  // The settings popover closes via Save; the X next to it would close the whole chat panel
-  if (await isVisible(page.getByText(label('agentSettings')).first())) {
-    await labelButton(page, 'save', 'exact')
-      .first()
-      .click()
-      .catch(() => undefined);
-    await sleep(800);
+  for (let i = 0; i < 3; i++) {
+    const back = namedButton(page, 'back', 'exact').first();
+    if (!(await isVisible(back))) break;
+    await back.click().catch(() => undefined);
+    await sleep(600);
   }
   await pressEscape(page);
 }
@@ -327,8 +334,8 @@ async function ensureComposer(ctx: AppContext, page: Page, keepSession: boolean)
   if (!keepSession) await newSession(ctx, page);
 }
 
-// Agent settings popover: "confirm before generating" = Never, then the ratio / count / model for the media kind.
-// The popover lists the image section first and the video section last, so same-label buttons are picked by position.
+// Agent settings panel (2026-12-03): "confirm before generating" = Never on the main page, then a sub-page per
+// media kind holding the model radio group and the ratio / count radios. Choices apply on click; there is no Save.
 const appliedDefaults = new Map<string, string>();
 async function applyDefaults(
   ctx: AppContext,
@@ -341,37 +348,31 @@ async function applyDefaults(
 ): Promise<void> {
   const key = `${projectUrl}|${kind}|${ratio}|${modelName}|${count}`;
   if (appliedDefaults.get(`${projectUrl}|${kind}`) === key) return;
-  const pick = (loc: Locator): Locator => (kind === 'video' ? loc.last() : loc.first());
-  await iconButton(page, 'settings').first().click({ timeout: 10_000 });
-  await page.getByText(label('agentSettings')).first().waitFor({ timeout: 10_000 });
+  await namedButton(page, 'agentSettings').first().click({ timeout: 10_000 });
+  const section = labelButton(page, kind === 'video' ? 'videoDefaults' : 'imageDefaults').first();
+  await section.waitFor({ timeout: 10_000 });
   await sleep(500);
-  const never = page.getByText(label('never', 'exact')).first();
+  const never = page
+    .getByRole('radio')
+    .filter({ hasText: label('never') })
+    .first();
   if (await isVisible(never)) {
     await never.click().catch(() => undefined);
     await sleep(300);
   }
-  const ratioBtn = pick(page.locator('button').filter({ hasText: new RegExp(`${ratio.replace(':', '\\:')}\\s*$`) }));
-  await ratioBtn.click().catch(() => ctx.log.warn('ratio button not found', { ratio }));
-  const countBtn = pick(page.locator('button').filter({ hasText: new RegExp(`x${count}\\s*$`) }));
-  await countBtn.click().catch(() => ctx.log.warn('count button not found', { count }));
-  const modelRe =
-    kind === 'video' ? /Omni|Veo/ : new RegExp(Object.values(IMAGE_MODELS).join('|').replace(/ /g, '\\s'));
-  const modelBtn = pick(page.locator('button').filter({ hasText: modelRe }));
-  const current = await modelBtn.innerText().catch(() => '');
-  if (!current.includes(modelName)) {
-    await modelBtn.click();
-    await sleep(700);
-    const opt = page.getByText(modelName, { exact: false }).last();
-    if (await isVisible(opt)) await opt.click();
-    else {
-      ctx.log.warn('model option not visible', { model: modelName });
-      await pressEscape(page);
-    }
-    await sleep(400);
-  }
+  await section.click();
+  await page.getByRole('radiogroup').first().waitFor({ timeout: 10_000 });
+  await sleep(500);
+  const model = page.locator('label').filter({ hasText: modelName }).first();
+  if (await isVisible(model)) await model.click();
+  else ctx.log.warn('model option not visible', { model: modelName });
+  const ratioBtn = page.getByRole('radio').filter({ hasText: new RegExp(`${ratio}\\s*$`) });
+  await ratioBtn.click({ timeout: 5000 }).catch(() => ctx.log.warn('ratio button not found', { ratio }));
+  const countBtn = page.getByRole('radio').filter({ hasText: new RegExp(`^\\s*x${count}\\s*$`) });
+  await countBtn.click({ timeout: 5000 }).catch(() => ctx.log.warn('count button not found', { count }));
+  await sleep(500);
   await takeScreenshot(page, path.join(ctx.config.stateDir, 'screenshots'), `${kind}-defaults`);
-  await labelButton(page, 'save', 'exact').first().click();
-  await sleep(800);
+  await closeSidePanels(page);
   appliedDefaults.set(`${projectUrl}|${kind}`, key);
   ctx.log.info('agent defaults applied', { kind, ratio, model: modelName, count });
 }
@@ -522,8 +523,12 @@ async function awaitApproval(
 
 // Flow's grid is newest-first and its tile addresses are re-signed over time, so outputs are identified by
 // position: whatever grew the count of tiles of this kind since the baseline is what this job produced.
+async function outputTiles(page: Page, kind: MediaKind): Promise<MediaTile[]> {
+  return (await mediaTiles(page)).filter((t) => t.kind === kind && !isUpload(t));
+}
+
 async function tileCount(page: Page, kind: MediaKind): Promise<number> {
-  return (await mediaTiles(page)).filter((t) => t.kind === kind).length;
+  return (await outputTiles(page, kind)).length;
 }
 
 async function awaitOutputs(
@@ -553,7 +558,7 @@ async function awaitOutputs(
       await sleep(4000);
       lastReload = Date.now();
     }
-    const tiles = (await mediaTiles(page)).filter((t) => t.kind === args.kind);
+    const tiles = await outputTiles(page, args.kind);
     const fresh = tiles.slice(0, Math.max(0, tiles.length - baselineTiles)).filter((t) => !tried.has(t.url));
     if (fresh.length > 0) {
       await sleep(3000); // the thumbnail appears before encoding finishes

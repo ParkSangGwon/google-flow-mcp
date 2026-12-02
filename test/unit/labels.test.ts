@@ -11,8 +11,8 @@ describe('labels', () => {
   it('exact mode anchors the whole text; suffix mode tolerates an icon prefix', () => {
     expect(label('approve', 'exact').test('  승인 ')).toBe(true);
     expect(label('approve', 'exact').test('승인, 다시 묻지 않음')).toBe(false);
-    expect(label('save', 'suffix').test('check저장')).toBe(true);
-    expect(label('save', 'suffix').test('저장 안 함')).toBe(false);
+    expect(label('back', 'suffix').test('arrow_back뒤로')).toBe(true);
+    expect(label('back', 'suffix').test('뒤로 가기')).toBe(false);
     expect(label('sceneAdd').test('add_2장면에 추가')).toBe(true);
     expect(label('sceneAdd').test('Add to Scene')).toBe(true);
   });
