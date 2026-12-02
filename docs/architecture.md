@@ -62,8 +62,9 @@ saw so a label change is a one-line fix in `labels.ts`.
 
 1. Navigate to the project, make sure the agent composer (`arrow_forward` send button) is visible, clear it, start a
    new chat session (so the agent does not reuse an earlier attachment as first frame).
-2. Settings popover (`tune`): "Confirm before generating" = 안 함/Never, then ratio, count and model in the image
-   section (first) or video section (last) — the popover lists image controls above video controls.
+2. Agent settings panel (에이전트 설정): "Confirm before generating" = 안 함/Never on the main page, then the
+   이미지 기본값 / 동영상 기본값 sub-page for the media kind, where model, ratio and count are radios. Choices apply
+   on click; the panel is left through its 뒤로 buttons (there is no Save).
 3. Attach each reference: 프롬프트 상자에 소재 추가 → 미디어 업로드 → file chooser → click the uploaded item in the picker → verify a new
    thumbnail in the bottom-right composer box. Missing attachment = `REFERENCE_NOT_ATTACHED`, nothing sent.
 4. Fill the instruction. Dry run returns here.

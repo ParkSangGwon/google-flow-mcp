@@ -2,10 +2,14 @@
 // account, so every label carries both; matchers are built from this table, never inlined elsewhere.
 
 export const LABELS = {
+  // Composer settings button (aria-label). Flow replaced the tune popover with a side panel (2026-12-03)
   agentSettings: ['에이전트 설정', 'Agent settings'],
+  // The settings panel now nests a page per media kind; each sub-page is left through this button
+  imageDefaults: ['이미지 기본값', 'Image defaults'],
+  videoDefaults: ['동영상 기본값', 'Video defaults'],
+  back: ['뒤로', 'Back'],
   approve: ['승인', 'Approve', 'Accept'],
   never: ['안 함', 'Never'],
-  save: ['저장', 'Save'],
   clearPrompt: ['프롬프트 지우기', 'Clear prompt'],
   newSession: ['새로운 세션', 'New session'],
   uploadMedia: ['미디어 업로드', 'Upload media'],
@@ -30,7 +34,6 @@ export type LabelKey = keyof typeof LABELS;
 export const ICON = {
   send: 'arrow_forward',
   add: 'add', // renamed from add_2 by Flow, 2026-09-05
-  settings: 'tune',
   newSession: 'edit_square',
   more: 'more_vert',
   cancel: 'cancel',
@@ -47,7 +50,7 @@ export const VIDEO_MODELS = {
 
 export const IMAGE_MODELS = {
   'nano-banana-pro': 'Nano Banana Pro',
-  'nano-banana-2': 'Nano Banana 2',
+  'nano-banana-2': 'Nano Banana 2.1', // Flow lists 2.1 where 2 used to be (2026-12-03)
   'nano-banana-2-lite': 'Nano Banana 2 Lite',
 } as const;
 

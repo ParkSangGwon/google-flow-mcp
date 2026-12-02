@@ -28,6 +28,12 @@ export interface MediaTile {
   uuid?: string; // Flow's own media id — image tiles still carry it, video tiles no longer do
 }
 
+// Uploads are titled with their file name, generations with a prompt summary. A reference uploaded for this very
+// request can land in the grid after the baseline was taken, so outputs are only ever looked for among generations.
+export function isUpload(tile: MediaTile): boolean {
+  return /\.(?:png|jpe?g|webp|gif|heic|avif|mp4|mov|webm)$/i.test(tile.title.trim());
+}
+
 export function tileUrl(tile: MediaTile): string {
   return `${tile.url}=${ORIGINAL[tile.kind]}`;
 }

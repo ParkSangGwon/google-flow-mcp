@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `flow_generate_image` works with Flow's new agent settings panel (2026-12-03).
+  The `tune` popover with a Save button is gone: settings now open from the 에이전트 설정 button,
+  model / ratio / count live on a per-kind 이미지 기본값 / 동영상 기본값 sub-page as radios that apply on click,
+  and the panel is left through its back buttons. Every image request timed out looking for `tune`
+- An uploaded reference is no longer taken for the output. Uploading the same file again adds a tile that can
+  land after the baseline, and the job downloaded it as its result. Tiles titled with a file name are uploads
+  and are left out of both the baseline and the outputs
+- `nano-banana-2` selects Nano Banana 2.1, which is what Flow now lists in its place
+
 ## [0.3.1] - 2026-09-05
 
 ### Fixed
