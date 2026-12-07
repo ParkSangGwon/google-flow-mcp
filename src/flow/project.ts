@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import { FlowError } from '../lib/errors.js';
 import type { Logger } from '../lib/logger.js';
-import { sleep } from './ui.js';
+import { dismissCookieBanner, sleep } from './ui.js';
 
 // Flow mints scene ids in upper case and project ids in lower case, so both are accepted
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -46,6 +46,7 @@ export async function ensureOnProject(page: Page, projectUrl: string, log: Logge
   await page.goto(projectUrl, { waitUntil: 'domcontentloaded' });
   await sleep(settleMs);
   assertLoggedIn(page);
+  if (await dismissCookieBanner(page)) log.info('cookie banner declined');
   return projectId;
 }
 
@@ -58,22 +59,26 @@ export async function ensureOnScene(page: Page, url: string, log: Logger, settle
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await sleep(settleMs);
   assertLoggedIn(page);
+  if (await dismissCookieBanner(page)) log.info('cookie banner declined');
   return loc.sceneId;
 }
 
+// Signed out, Flow redirects every page to its landing page at /about (?returnUrl=...) instead of the sign-in page
+export function isLoggedInUrl(url: string): boolean {
+  if (url.includes('accounts.google.com')) return false;
+  const u = new URL(url);
+  return !(u.hostname === 'flow.google.com' && /^\/about(\/|$)/.test(u.pathname));
+}
+
 export function isLoggedIn(page: Page): boolean {
-  return !page.url().includes('accounts.google.com');
+  return isLoggedInUrl(page.url());
 }
 
 export function assertLoggedIn(page: Page): void {
   if (!isLoggedIn(page)) {
-    throw new FlowError(
-      'NOT_LOGGED_IN',
-      'Chrome is on the Google sign-in page; sign in once in the Flow browser window',
-      {
-        url: page.url(),
-      },
-    );
+    throw new FlowError('NOT_LOGGED_IN', 'Flow shows its signed-out page; sign in once in the Flow browser window', {
+      url: page.url(),
+    });
   }
 }
 

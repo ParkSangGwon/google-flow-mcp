@@ -19,6 +19,8 @@ export interface Job {
   // How many tiles of the job's kind the grid held before sending: Flow's tile addresses are re-signed over
   // time, so the outputs are recognised by the count growing, not by an id appearing
   baseline_tiles: number;
+  // Image jobs only: image tiles keep a stable media id, see GridBaseline
+  baseline_ids?: string[];
   // Media id (a digest of the file) and the tile title Flow gave it, so a later tool can find the tile again
   outputs?: { media_id: string; title: string }[];
   expected_clip_index?: number;

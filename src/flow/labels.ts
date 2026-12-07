@@ -8,10 +8,14 @@ export const LABELS = {
   imageDefaults: ['이미지 기본값', 'Image defaults'],
   videoDefaults: ['동영상 기본값', 'Video defaults'],
   back: ['뒤로', 'Back'],
+  // The ratio became a dropdown of menuitemradio options in the image defaults page (2026-12-05)
+  aspectRatio: ['가로세로 비율', 'Aspect ratio'],
   approve: ['승인', 'Approve', 'Accept'],
   never: ['안 함', 'Never'],
   clearPrompt: ['프롬프트 지우기', 'Clear prompt'],
   newSession: ['새로운 세션', 'New session'],
+  // The new-session button moved into the session history panel (2026-12-06)
+  sessionHistory: ['세션 기록', 'ession history'],
   uploadMedia: ['미디어 업로드', 'Upload media'],
   // Composer attach button. Identified by accessible name, not by icon ligature: Flow renamed the
   // ligature add_2 → add (2026-09-05), and the top bar has its own 'add' button that .first() would win.
@@ -19,6 +23,12 @@ export const LABELS = {
   // Asset picker confirm button — Flow added this step, selecting the item alone no longer attaches it (2026-09-05)
   addToPrompt: ['프롬프트에 추가', 'Add to prompt'],
   generating: ['생성 중', '만드는 중', 'Generating', 'generating', 'scheduled', 'queue'],
+  // Unverified on screen: phrases a quota or limit notice is expected to use
+  quotaExceeded: ['한도', '할당량', '크레딧이 부족', 'quota', 'limit', 'out of credits'],
+  // Cookie consent strip; it covered the composer attach button
+  cookieBanner: ['쿠키를 사용', 'uses cookies'],
+  // Declining persists like agreeing does (2026-12-07), without consenting to ad personalisation
+  cookieDecline: ['나중에', 'No thanks'],
   policyBlocked: ['정책을 위반', '유해 콘텐츠', "violates? (?:Google'?s )?polic", 'harmful content'],
   // Scene Builder (Korean strings observed live 2026-09-02, see docs/scene-builder.md)
   sceneAdd: ['장면에 추가', 'Add to [Ss]cene'],
@@ -37,6 +47,7 @@ export const ICON = {
   newSession: 'edit_square',
   more: 'more_vert',
   cancel: 'cancel',
+  stop: 'stop', // replaces send while the agent is working on a turn
 } as const;
 
 export type IconName = keyof typeof ICON;

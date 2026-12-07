@@ -277,9 +277,11 @@ ffmpeg -i seed.mp4 -i hop1.mp4 -i hop2.mp4 -filter_complex "[0:v][0:a][1:v][1:a]
 
 | 코드                     | 의미                                                 | 재시도?                    |
 | ------------------------ | ---------------------------------------------------- | -------------------------- |
-| `NOT_LOGGED_IN`          | Chrome이 Google 로그인 페이지에 있음                 | 먼저 로그인                |
+| `NOT_LOGGED_IN`          | Flow가 로그아웃 화면(`/about`)이나 로그인 페이지     | 먼저 로그인                |
 | `REFERENCE_NOT_ATTACHED` | 키프레임이 컴포저에 안 붙어 전송하지 않음            | 경로 확인                  |
 | `POLICY_BLOCKED`         | Flow가 프롬프트를 거절                               | 프롬프트 수정              |
+| `AGENT_STALLED`          | 에이전트가 재촉 뒤에도 생성 없이 답만 함             | `details.agent_reply` 확인 |
+| `QUOTA_EXCEEDED`         | 에이전트 답변이 한도·쿼터 안내로 보임                | 나중에 재시도              |
 | `GENERATION_TIMEOUT`     | `generationTimeoutMs` 안에 결과 없음                 | `resume: true`             |
 | `BUSY`                   | 다른 도구 호출이 이 서버의 탭을 쓰는 중              | 잠시 후 재시도             |
 | `UI_NOT_FOUND`           | 버튼/메뉴가 예상 위치에 없음(`details`에 본 것 기록) | 문제 해결 절 참고          |

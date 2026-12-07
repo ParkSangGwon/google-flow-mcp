@@ -34,6 +34,22 @@ export function isUpload(tile: MediaTile): boolean {
   return /\.(?:png|jpe?g|webp|gif|heic|avif|mp4|mov|webm)$/i.test(tile.title.trim());
 }
 
+export interface GridBaseline {
+  baseline_tiles: number;
+  // The grid renders only the newest ~70 tiles, so past that the count stops growing (2026-12-06: stuck at 72)
+  baseline_ids?: string[];
+}
+
+// Newest-first, so only tiles ahead of the first known id are new; video tiles have no id and fall back to the count
+export function newTiles(tiles: MediaTile[], baseline: GridBaseline): MediaTile[] {
+  if (baseline.baseline_ids) {
+    const seen = new Set(baseline.baseline_ids);
+    const known = tiles.findIndex((t) => t.uuid !== undefined && seen.has(t.uuid));
+    return tiles.slice(0, known < 0 ? tiles.length : known).filter((t) => t.uuid !== undefined);
+  }
+  return tiles.slice(0, Math.max(0, tiles.length - baseline.baseline_tiles));
+}
+
 export function tileUrl(tile: MediaTile): string {
   return `${tile.url}=${ORIGINAL[tile.kind]}`;
 }
