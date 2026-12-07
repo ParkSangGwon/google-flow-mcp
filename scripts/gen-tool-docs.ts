@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { FLOW_ERROR_CODES } from '../src/lib/errors.js';
 import { tools } from '../src/tools/index.js';
 
 interface JsonSchema {
@@ -54,28 +55,7 @@ const parts: string[] = [
   '',
   'Every tool returns a JSON body: `{ "ok": true, ...fields }` on success or',
   '`{ "ok": false, "code", "message", "recoverable", "details", "screenshot?" }` on failure (with `isError: true`).',
-  'Error codes: ' +
-    [
-      'BROWSER_NOT_CONNECTED',
-      'CHROME_LAUNCH_FAILED',
-      'NOT_LOGGED_IN',
-      'PROJECT_NOT_FOUND',
-      'UI_NOT_FOUND',
-      'REFERENCE_NOT_ATTACHED',
-      'SEND_FAILED',
-      'POLICY_BLOCKED',
-      'APPROVAL_TIMEOUT',
-      'GENERATION_TIMEOUT',
-      'DOWNLOAD_FAILED',
-      'SCENE_NOT_FOUND',
-      'CLIP_NOT_FOUND',
-      'MODEL_NOT_AVAILABLE',
-      'BUSY',
-      'INTERNAL',
-    ]
-      .map((c) => `\`${c}\``)
-      .join(', ') +
-    '.',
+  'Error codes: ' + FLOW_ERROR_CODES.map((c) => `\`${c}\``).join(', ') + '.',
   '',
   '| tool | credits | summary |',
   '|---|---|---|',

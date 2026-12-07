@@ -2,7 +2,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import type { Config } from '../config.js';
 import { FlowError } from '../lib/errors.js';
 import type { Logger } from '../lib/logger.js';
-import { RawCdp } from './cdp.js';
+import { RawCdp, findHungPages } from './cdp.js';
 import { cdpReachable, cdpUrl, launchChrome } from './chrome.js';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -48,7 +48,16 @@ export class BrowserSession {
     try {
       this.browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
     } catch (err) {
-      throw new FlowError('BROWSER_NOT_CONNECTED', `CDP connect failed: ${errMessage(err)}`, { endpoint });
+      // Any unresponsive tab blocks Playwright's attach (2026-12-07); named, not closed, since it may be the user's
+      const hung = await findHungPages(this.config.cdpPort).catch(() => []);
+      throw new FlowError(
+        'BROWSER_NOT_CONNECTED',
+        `CDP connect failed: ${errMessage(err)}` +
+          (hung.length > 0
+            ? `; ${hung.length} unresponsive tab(s) block the attach: ${hung.map((h) => h.url).join(', ')} — close them or run "google-flow-mcp doctor --close-hung"`
+            : ''),
+        { endpoint, hung_tabs: hung },
+      );
     }
     this.browser.on('disconnected', () => {
       this.log.warn('browser disconnected');

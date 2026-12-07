@@ -31,6 +31,20 @@ export function bodyText(page: Page): Promise<string> {
   return page.evaluate(() => document.body.innerText).catch(() => '');
 }
 
+// The consent strip sits over the composer's buttons in any profile that has not answered it
+export async function dismissCookieBanner(page: Page): Promise<boolean> {
+  const decline = page
+    .locator('[role="region"]')
+    .filter({ hasText: label('cookieBanner') })
+    .locator('button')
+    .filter({ hasText: label('cookieDecline', 'exact') })
+    .first();
+  if (!(await isVisible(decline))) return false;
+  await decline.click().catch(() => undefined);
+  await sleep(500);
+  return true;
+}
+
 export async function pressEscape(page: Page, settleMs = 300): Promise<void> {
   await page.keyboard.press('Escape').catch(() => undefined);
   await sleep(settleMs);

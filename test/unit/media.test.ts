@@ -5,7 +5,9 @@ import {
   downloadedPrefixes,
   fileNameFor,
   isUpload,
+  type MediaTile,
   mediaUrl,
+  newTiles,
   tileUrl,
 } from '../../src/flow/media.js';
 import fs from 'node:fs';
@@ -62,5 +64,34 @@ describe('media addresses', () => {
     fs.writeFileSync(path.join(dir, 'other.mp4'), '');
     expect([...downloadedPrefixes(dir)]).toEqual(['3d2c4b1a']);
     expect(downloadedPrefixes(path.join(dir, 'missing')).size).toBe(0);
+  });
+});
+
+describe('newTiles', () => {
+  const tile = (i: number, uuid?: string): MediaTile => ({
+    index: i,
+    kind: uuid ? 'image' : 'video',
+    title: `t${i}`,
+    url: `https://flow.google.com/asb/token${i}xxxxxxxxxxxxxxxxxxxx`,
+    ...(uuid ? { uuid } : {}),
+  });
+
+  it('finds a fresh image by id even when the capped grid keeps the same count', () => {
+    const before = Array.from({ length: 72 }, (_, i) => tile(i, `id-${i}`));
+    const after = [tile(0, 'id-new'), ...before.slice(0, 71)];
+    expect(newTiles(after, { baseline_tiles: 72 }).length).toBe(0);
+    expect(newTiles(after, { baseline_tiles: 72, baseline_ids: before.map((t) => t.uuid ?? '') })).toEqual([after[0]]);
+  });
+
+  it('ignores older tiles that render at the end of the grid after the baseline', () => {
+    const before = [tile(0, 'id-a'), tile(1, 'id-b')];
+    const after = [tile(0, 'id-new'), ...before, tile(3, 'id-old-1'), tile(4, 'id-old-2')];
+    expect(newTiles(after, { baseline_tiles: 2, baseline_ids: ['id-a', 'id-b'] })).toEqual([after[0]]);
+  });
+
+  it('falls back to the count for video tiles, which carry no id', () => {
+    const after = [tile(0), tile(1), tile(2)];
+    expect(newTiles(after, { baseline_tiles: 2 })).toEqual([after[0]]);
+    expect(newTiles(after, { baseline_tiles: 3 })).toEqual([]);
   });
 });

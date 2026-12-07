@@ -275,15 +275,17 @@ Every tool answers with one JSON text block:
 { "ok": false, "code": "REFERENCE_NOT_ATTACHED", "message": "0/1 reference images attached; nothing was sent", "recoverable": false, "details": {}, "screenshot": "/…/reference-not-attached.png" }
 ```
 
-| Code                     | Meaning                                                  | Retry?                    |
-| ------------------------ | -------------------------------------------------------- | ------------------------- |
-| `NOT_LOGGED_IN`          | Chrome is on the Google sign-in page                     | sign in first             |
-| `REFERENCE_NOT_ATTACHED` | the keyframe did not land in the composer; nothing sent  | fix the path              |
-| `POLICY_BLOCKED`         | Flow refused the prompt                                  | rewrite prompt            |
-| `GENERATION_TIMEOUT`     | no output within `generationTimeoutMs`                   | `resume: true`            |
-| `BUSY`                   | another tool call holds this server's tab                | wait, retry               |
-| `UI_NOT_FOUND`           | a button/menu was not where expected (rows in `details`) | see Troubleshooting       |
-| `CLIP_NOT_FOUND`         | `after_clip_index` is not the last clip                  | check `flow_scene_status` |
+| Code                     | Meaning                                                  | Retry?                     |
+| ------------------------ | -------------------------------------------------------- | -------------------------- |
+| `NOT_LOGGED_IN`          | Flow shows its signed-out page (`/about`) or sign-in     | sign in first              |
+| `REFERENCE_NOT_ATTACHED` | the keyframe did not land in the composer; nothing sent  | fix the path               |
+| `POLICY_BLOCKED`         | Flow refused the prompt                                  | rewrite prompt             |
+| `AGENT_STALLED`          | the agent replied without generating, even after a nudge | read `details.agent_reply` |
+| `QUOTA_EXCEEDED`         | the agent's reply reads like a quota/limit notice        | wait, retry later          |
+| `GENERATION_TIMEOUT`     | no output within `generationTimeoutMs`                   | `resume: true`             |
+| `BUSY`                   | another tool call holds this server's tab                | wait, retry                |
+| `UI_NOT_FOUND`           | a button/menu was not where expected (rows in `details`) | see Troubleshooting        |
+| `CLIP_NOT_FOUND`         | `after_clip_index` is not the last clip                  | check `flow_scene_status`  |
 
 ## 💳 Credits (Google AI Ultra, September 2026 — verify on your plan)
 

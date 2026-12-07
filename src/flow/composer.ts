@@ -7,17 +7,20 @@ import { FlowError } from '../lib/errors.js';
 import type { Job } from './jobs.js';
 import { type ModelId, label, modelLabel } from './labels.js';
 import {
+  type GridBaseline,
   type MediaKind,
   type MediaTile,
   downloadedPrefixes,
   isUpload,
   mediaTiles,
+  newTiles,
   tileUrl,
   tryDownload,
 } from './media.js';
-import { ensureOnProject } from './project.js';
+import { assertLoggedIn, ensureOnProject } from './project.js';
 import {
   bodyText,
+  dismissCookieBanner,
   firstInRegion,
   iconButton,
   isVisible,
@@ -66,6 +69,10 @@ export type GenerateResult = {
 const APPROVAL_TIMEOUT_MS = 120_000;
 const RESUME_APPROVAL_TIMEOUT_MS = 30_000;
 const SEND_ATTEMPTS = 30;
+const NUDGE = 'Yes, proceed and generate it now.';
+// Mentioning a reference the request lacks made the agent reply "there is no image attached" and stop (2026-12-06)
+const NUDGE_WITH_REFERENCE =
+  'Yes, proceed and generate it now, using the image I attached in my previous message as the reference.';
 
 export async function generateMedia(ctx: AppContext, args: GenerateArgs): Promise<GenerateResult> {
   const started = Date.now();
@@ -78,7 +85,7 @@ export async function generateMedia(ctx: AppContext, args: GenerateArgs): Promis
 
   await ensureComposer(ctx, page, args.editMode);
   await applyDefaults(ctx, page, args.projectUrl, args.kind, args.ratio, modelName, args.count);
-  await ensureComposer(ctx, page, args.editMode);
+  await ensureComposer(ctx, page, true);
 
   // Attachments are counted, not diffed: each one has to raise the composer's thumbnail count past what the
   // previous references already put there. Anything already in the composer is the origin, so a stale thumbnail
@@ -133,6 +140,7 @@ export async function generateMedia(ctx: AppContext, args: GenerateArgs): Promis
   // after navigation — so wait for a stable count, then take it once. Re-reading it later would swallow a
   // fast generation into the baseline and leave the job waiting for an output it already had.
   await waitStable(async () => (await mediaTiles(page)).length);
+  const baselineTiles = await outputTiles(page, args.kind);
   const job = ctx.jobs.create({
     kind: args.kind,
     phase: 'sending',
@@ -140,22 +148,22 @@ export async function generateMedia(ctx: AppContext, args: GenerateArgs): Promis
     output_dir: args.outputDir,
     prompt: instruction,
     model: modelName,
-    baseline_tiles: await tileCount(page, args.kind),
+    baseline_tiles: baselineTiles.length,
+    ...(args.kind === 'image' ? { baseline_ids: baselineTiles.flatMap((t) => (t.uuid ? [t.uuid] : [])) } : {}),
   });
   const bodyBefore = await bodyText(page);
   await send(ctx, page, input, shots);
   ctx.jobs.update(job.job_id, { phase: 'sent' });
 
-  const approvalText = await awaitApproval(
-    ctx,
-    page,
+  const approvalText = await awaitStart(ctx, page, {
     bodyBefore,
-    args.kind,
-    job.baseline_tiles,
-    APPROVAL_TIMEOUT_MS,
-    true,
-  );
-  const files = await awaitOutputs(ctx, page, args, job.job_id, job.baseline_tiles, bodyBefore, shots);
+    kind: args.kind,
+    baseline: job,
+    timeoutMs: APPROVAL_TIMEOUT_MS,
+    sent: instruction,
+    nudge: attached > 0 ? NUDGE_WITH_REFERENCE : NUDGE,
+  });
+  const files = await awaitOutputs(ctx, page, args, job.job_id, job, bodyBefore, shots);
   ctx.jobs.update(job.job_id, { outputs: files.map((f) => ({ media_id: f.media_id, title: f.title })) });
   const result: GenerateResult = {
     status: 'completed',
@@ -199,16 +207,15 @@ async function resumeGeneration(
   }
   await pressEscape(page);
   const bodyBefore = await bodyText(page);
-  const approvalText = await awaitApproval(
-    ctx,
-    page,
+  const approvalText = await awaitStart(ctx, page, {
     bodyBefore,
-    args.kind,
-    job.baseline_tiles,
-    RESUME_APPROVAL_TIMEOUT_MS,
-    false,
-  );
-  const files = await awaitOutputs(ctx, page, args, job.job_id, job.baseline_tiles, bodyBefore, shots);
+    kind: args.kind,
+    baseline: job,
+    timeoutMs: RESUME_APPROVAL_TIMEOUT_MS,
+    sent: undefined,
+    nudge: undefined,
+  });
+  const files = await awaitOutputs(ctx, page, args, job.job_id, job, bodyBefore, shots);
   ctx.jobs.update(job.job_id, { outputs: files.map((f) => ({ media_id: f.media_id, title: f.title })) });
   const result: GenerateResult = {
     status: 'completed',
@@ -301,25 +308,32 @@ async function clearComposer(ctx: AppContext, page: Page): Promise<void> {
   if ((await composerMedia(page)).length > 0) ctx.log.warn('composer still has attachments after clear');
 }
 
-// A fresh chat session per request stops the agent from reusing the previous request's attachment as first frame
+// A fresh session keeps the agent from reusing an earlier attachment or answering an earlier turn (button moved 2026-12-06)
 async function newSession(ctx: AppContext, page: Page): Promise<void> {
-  const b = page
-    .locator('button')
-    .filter({ hasText: /edit_square|새로운 세션|New session/ })
-    .first();
-  if (await isVisible(b)) {
-    await b.click().catch(() => undefined);
-    await sleep(1500);
-    ctx.log.info('started a new agent session');
+  try {
+    await namedButton(page, 'sessionHistory').first().click({ timeout: 10_000 });
+    await page.getByText(label('newSession')).first().click({ timeout: 10_000 });
+  } catch {
+    throw new FlowError(
+      'UI_NOT_FOUND',
+      'could not start a new agent session (session history → new session)',
+      {},
+      await takeScreenshot(page, path.join(ctx.config.stateDir, 'screenshots'), 'no-new-session'),
+    );
   }
+  await sleep(1500);
+  ctx.log.info('started a new agent session');
 }
 
 async function ensureComposer(ctx: AppContext, page: Page, keepSession: boolean): Promise<void> {
+  if (await dismissCookieBanner(page)) ctx.log.info('cookie banner declined');
   await closeSidePanels(page);
   if (!(await isVisible(iconButton(page, 'send').first()))) {
     ctx.log.info('composer not visible, reloading project page');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await sleep(5000);
+    assertLoggedIn(page);
+    await dismissCookieBanner(page);
     await closeSidePanels(page);
     if (!(await isVisible(iconButton(page, 'send').first()))) {
       throw new FlowError(
@@ -366,8 +380,7 @@ async function applyDefaults(
   const model = page.locator('label').filter({ hasText: modelName }).first();
   if (await isVisible(model)) await model.click();
   else ctx.log.warn('model option not visible', { model: modelName });
-  const ratioBtn = page.getByRole('radio').filter({ hasText: new RegExp(`${ratio}\\s*$`) });
-  await ratioBtn.click({ timeout: 5000 }).catch(() => ctx.log.warn('ratio button not found', { ratio }));
+  await chooseRatio(ctx, page, ratio);
   const countBtn = page.getByRole('radio').filter({ hasText: new RegExp(`^\\s*x${count}\\s*$`) });
   await countBtn.click({ timeout: 5000 }).catch(() => ctx.log.warn('count button not found', { count }));
   await sleep(500);
@@ -375,6 +388,28 @@ async function applyDefaults(
   await closeSidePanels(page);
   appliedDefaults.set(`${projectUrl}|${kind}`, key);
   ctx.log.info('agent defaults applied', { kind, ratio, model: modelName, count });
+}
+
+// Image ratio became a dropdown of "1:1 프로필"-style options (2026-12-05); video still uses radios (2026-12-07)
+async function chooseRatio(ctx: AppContext, page: Page, ratio: string): Promise<void> {
+  const dropdown = namedButton(page, 'aspectRatio').first();
+  if (await isVisible(dropdown)) {
+    if (new RegExp(`:\\s*${ratio}\\s*$`).test((await dropdown.getAttribute('aria-label')) ?? '')) return;
+    await dropdown.click();
+    // Anchored so that "1:1" does not pick "21:9"
+    const option = page.getByRole('menuitemradio').filter({ hasText: new RegExp(`^\\s*${ratio}(?:\\s|$)`) });
+    await option
+      .first()
+      .click({ timeout: 5000 })
+      .catch(async () => {
+        ctx.log.warn('ratio option not found', { ratio });
+        await pressEscape(page);
+      });
+    await sleep(300);
+    return;
+  }
+  const radio = page.getByRole('radio').filter({ hasText: new RegExp(`${ratio}\\s*$`) });
+  await radio.click({ timeout: 5000 }).catch(() => ctx.log.warn('ratio button not found', { ratio }));
 }
 
 // attach button → Upload media → file chooser → click the uploaded item in the picker → confirm a new composer thumbnail
@@ -473,19 +508,29 @@ async function findApproveButton(page: Page): Promise<Locator | null> {
   return firstInRegion(page, page.getByText(label('approve', 'exact')), 'right', 100);
 }
 
-async function awaitApproval(
-  ctx: AppContext,
-  page: Page,
-  bodyBefore: string,
-  kind: MediaKind,
-  baselineTiles: number,
-  timeoutMs: number,
-  nudgeAllowed: boolean,
-): Promise<string> {
+interface StartWatch {
+  bodyBefore: string;
+  kind: MediaKind;
+  baseline: GridBaseline;
+  timeoutMs: number;
+  // The message the agent is answering; without it (resume) the agent's reply is not judged
+  sent: string | undefined;
+  nudge: string | undefined;
+}
+
+// The agent's turn is over when the composer shows send again instead of stop
+async function agentBusy(page: Page): Promise<boolean> {
+  return isVisible(iconButton(page, 'stop').last());
+}
+
+// Fails with the agent's own reply when it ends its turns without generating, instead of hanging until the caller gives up
+async function awaitStart(ctx: AppContext, page: Page, w: StartWatch): Promise<string> {
   const shots = path.join(ctx.config.stateDir, 'screenshots');
   const t0 = Date.now();
-  let nudges = 0;
-  while (Date.now() - t0 < timeoutMs) {
+  let before = w.bodyBefore;
+  let sent = w.sent;
+  let nudged = false;
+  while (Date.now() - t0 < w.timeoutMs) {
     await sleep(1500);
     const approve = await findApproveButton(page);
     if (approve) {
@@ -495,40 +540,87 @@ async function awaitApproval(
       ctx.log.info('approval clicked', { card: /크레딧[^\n]*|credits?[^\n]*/i.exec(approvalText)?.[0] });
       return approvalText;
     }
-    await failIfPolicyBlocked(ctx, page, bodyBefore);
-    const fresh = freshText(await bodyText(page), bodyBefore);
-    if (label('generating').test(fresh)) {
+    await failIfPolicyBlocked(ctx, page, before);
+    const body = await bodyText(page);
+    const reply = sent !== undefined && !(await agentBusy(page)) ? agentReply(body, sent) : undefined;
+    // A finished reply like "I'm not generating any image" must not count as the generating label (2026-12-07)
+    if ((reply === undefined || w.kind === 'video') && label('generating').test(freshText(body, before))) {
       ctx.log.info('generation already running (no approval card)');
       return '';
     }
-    if ((await tileCount(page, kind)) > baselineTiles) {
+    if ((await freshTiles(page, w.kind, w.baseline)).length > 0) {
       ctx.log.info('new media tile appeared; generation started');
       return '';
     }
-    // The agent often only announces what it will do and stops; a short follow-up gets it moving
-    if (nudgeAllowed && nudges < 2 && Date.now() - t0 > 45_000 * (nudges + 1)) {
+    if (reply === undefined) continue;
+
+    // Only the grid decides: "No image will be generated" reads like success
+    await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+    for (let i = 0; i < 3; i++) {
+      await sleep(3000);
+      if ((await freshTiles(page, w.kind, w.baseline)).length > 0) {
+        ctx.log.info('new media tile appeared after reload; generation started');
+        return '';
+      }
+    }
+    before = await bodyText(page);
+    if (w.nudge !== undefined && !nudged) {
+      ctx.log.info('agent ended its turn without generating; nudging', { reply: reply.slice(0, 300) });
       const input = composerInput(page);
       await input.click().catch(() => undefined);
-      await input
-        .fill('Yes, proceed and generate it now, using the image I attached in my previous message as the reference.')
-        .catch(() => undefined);
+      await input.fill(w.nudge).catch(() => undefined);
       await page.keyboard.press('Enter').catch(() => undefined);
-      nudges++;
-      ctx.log.info('nudged agent to proceed', { nudges });
+      sent = w.nudge;
+      nudged = true;
+      continue;
     }
+    // A video render can outlast the agent's turn without a tile yet, so a quiet reply is no verdict there
+    if (w.kind === 'video') {
+      sent = undefined;
+      continue;
+    }
+    const quota = label('quotaExceeded').test(reply);
+    ctx.log.warn('agent ended its turn without generating', { quota, nudged, reply: reply.slice(0, 300) });
+    throw new FlowError(
+      quota ? 'QUOTA_EXCEEDED' : 'AGENT_STALLED',
+      `agent ended its turn without generating${nudged ? ' (also after a nudge)' : ''}: ${clip(reply, 200)}`,
+      { agent_reply: clip(reply, 800), nudged, elapsed_ms: Date.now() - t0 },
+      await takeScreenshot(page, shots, quota ? 'quota-exceeded' : 'agent-stalled'),
+    );
   }
-  // With "confirm before generating: Never" there is usually no card at all; media polling decides
+  // Still working at the deadline (a long video plan, a slow approval): media polling decides
   return '';
 }
 
-// Flow's grid is newest-first and its tile addresses are re-signed over time, so outputs are identified by
-// position: whatever grew the count of tiles of this kind since the baseline is what this job produced.
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+// Chat text between the last copy of `sent` and the feedback buttons Flow adds once a reply is complete
+export function agentReply(body: string, sent: string): string | undefined {
+  const at = body.lastIndexOf(sent.slice(0, 80));
+  if (at < 0) return undefined;
+  const tail = sent.trim().slice(-40);
+  const sentEnd = body.indexOf(tail, at);
+  if (sentEnd < 0) return undefined;
+  const after = body.slice(sentEnd + tail.length);
+  const end = after.lastIndexOf('thumb_up');
+  if (end < 0) return undefined;
+  const lines = after
+    .slice(0, end)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // Drops icon ligatures and the "show thinking" toggle, the line right before its chevron
+  return lines.filter((l, i) => !/^[a-z0-9_]+$/.test(l) && lines[i + 1] !== 'arrow_forward_ios').join('\n');
+}
+
 async function outputTiles(page: Page, kind: MediaKind): Promise<MediaTile[]> {
   return (await mediaTiles(page)).filter((t) => t.kind === kind && !isUpload(t));
 }
 
-async function tileCount(page: Page, kind: MediaKind): Promise<number> {
-  return (await outputTiles(page, kind)).length;
+async function freshTiles(page: Page, kind: MediaKind, baseline: GridBaseline): Promise<MediaTile[]> {
+  return newTiles(await outputTiles(page, kind), baseline);
 }
 
 async function awaitOutputs(
@@ -536,7 +628,7 @@ async function awaitOutputs(
   page: Page,
   args: GenerateArgs,
   jobId: string,
-  baselineTiles: number,
+  baseline: GridBaseline,
   bodyBefore: string,
   shots: string,
 ): Promise<{ path: string; media_id: string; title: string }[]> {
@@ -558,8 +650,7 @@ async function awaitOutputs(
       await sleep(4000);
       lastReload = Date.now();
     }
-    const tiles = await outputTiles(page, args.kind);
-    const fresh = tiles.slice(0, Math.max(0, tiles.length - baselineTiles)).filter((t) => !tried.has(t.url));
+    const fresh = (await freshTiles(page, args.kind, baseline)).filter((t) => !tried.has(t.url));
     if (fresh.length > 0) {
       await sleep(3000); // the thumbnail appears before encoding finishes
       for (const tile of fresh) {
@@ -591,7 +682,7 @@ async function awaitOutputs(
     throw new FlowError(
       'GENERATION_TIMEOUT',
       `no ${args.kind}/* media appeared within ${Math.round(ctx.config.generationTimeoutMs / 1000)}s`,
-      { baseline_tiles: baselineTiles, tiles_now: await tileCount(page, args.kind) },
+      { baseline_tiles: baseline.baseline_tiles, tiles_now: (await outputTiles(page, args.kind)).length },
       await takeScreenshot(page, shots, 'generation-timeout'),
     );
   }

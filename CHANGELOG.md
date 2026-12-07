@@ -5,7 +5,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `AGENT_STALLED`: the agent ended its turn without generating, also after one nudge.
+  The error carries the agent's reply (`details.agent_reply`) and a screenshot, and comes back within about a minute
+  instead of the call hanging until the caller's own timeout
+- `QUOTA_EXCEEDED`: the same, when the reply reads like a quota or limit notice.
+  The phrases are a guess (`quotaExceeded` in `src/flow/labels.ts`); no such notice has been seen on screen yet
+
 ### Fixed
+
+- Image outputs are found in projects of any size.
+  The grid renders only the newest ~70 tiles, so once a project grew past that the tile count stopped growing and
+  every image call waited forever while Flow had in fact generated the image (2026-12-06: 50+ calls stuck at 72 tiles;
+  callers retried and the project filled with duplicates).
+  Image tiles are now told apart by Flow's media id; video tiles still use the count
+- The nudge no longer mentions an attached image when the request had none.
+  The agent answered "there is no image attached" and stopped.
+  The agent is now nudged only after it has finished its turn without starting anything, not on a timer
+- Every request gets a fresh agent session again.
+  The new-session button moved into the session history panel, and the old lookup silently did nothing,
+  so all requests landed in one long chat
+- The image ratio is set again. It became a dropdown (`가로세로 비율: 9:16`) on the image defaults page;
+  until now the agent only got the ratio from the prompt text
+- Signed-out Flow is reported as `NOT_LOGGED_IN`. Signed out, Flow redirects to its landing page at `/about`,
+  which `flow_status` / `flow_connect` / `doctor` reported as logged in and generation reported as `UI_NOT_FOUND`
+- The cookie consent strip is declined (`나중에` / `No thanks`) when it shows. It covered the composer's attach
+  button, so `REFERENCE_NOT_ATTACHED`-style click timeouts followed
+- `BROWSER_NOT_CONNECTED` names the unresponsive tabs that block the CDP attach. They are not closed
+  automatically, since they may be the user's
 
 - `flow_generate_image` works with Flow's new agent settings panel (2026-12-03).
   The `tune` popover with a Save button is gone: settings now open from the 에이전트 설정 button,
