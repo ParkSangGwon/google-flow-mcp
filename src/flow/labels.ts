@@ -22,6 +22,8 @@ export const LABELS = {
   attachToPrompt: ['프롬프트 상자에 소재 추가', 'prompt box'],
   // Asset picker confirm button — Flow added this step, selecting the item alone no longer attaches it (2026-09-05)
   addToPrompt: ['프롬프트에 추가', 'Add to prompt'],
+  // Picker row of a file still being uploaded: Korean UI shows a bare percentage (2026-12-29)
+  uploading: ['업로드 중', 'Uploading', '\\d+%'],
   generating: ['생성 중', '만드는 중', 'Generating', 'generating', 'scheduled', 'queue'],
   // Unverified on screen: phrases a quota or limit notice is expected to use
   quotaExceeded: ['한도', '할당량', '크레딧이 부족', 'quota', 'limit', 'out of credits'],
